@@ -18,6 +18,8 @@ import bisect
 import random
 import statistics
 import time
+from pathlib import Path
+import matplotlib.pyplot as plt
 
 # ---------------------------------------------------------------------------
 # 1. Алгоритмы поиска (реализуются вручную, без in/index/bisect в основной части)
@@ -30,8 +32,12 @@ def linear_search(a: list[int], key: int) -> tuple[int, int]:
     Возвращает (индекс первого вхождения или -1, число сравнений ключей).
     Ожидаемая сложность: TODO (обосновать в отчёте).
     """
-    # TODO: реализовать проход слева направо со счётчиком сравнений
-    raise NotImplementedError
+    comparisons = 0
+    for i, x in enumerate(a):
+        comparisons += 1
+        if x == key:
+            return i, comparisons
+    return -1, comparisons
 
 
 def binary_search(a: list[int], key: int) -> tuple[int, int]:
@@ -42,9 +48,18 @@ def binary_search(a: list[int], key: int) -> tuple[int, int]:
     если он есть, всегда лежит в текущем отрезке; цикл обязан завершаться.
     Ожидаемая сложность: TODO.
     """
-    # TODO: реализовать через инвариант границ lo <= hi (или lo < hi — но
-    # TODO: тогда согласовать вычисление mid и сужение отрезка!)
-    raise NotImplementedError
+    lo, hi = 0, len(a) - 1
+    comparisons = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        comparisons += 1
+        if a[mid] == key:
+            return mid, comparisons
+        if a[mid] < key:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return -1, comparisons
 
 
 def interpolation_search(a: list[int], key: int) -> tuple[int, int]:
@@ -55,8 +70,26 @@ def interpolation_search(a: list[int], key: int) -> tuple[int, int]:
     Обязательно защититься от деления на ноль при a[hi] == a[lo] и от выхода
     key за пределы [a[lo], a[hi]]. Средняя сложность на равномерных данных: TODO.
     """
-    # TODO: реализовать с зондом по формуле интерполяции и счётчиком сравнений
-    raise NotImplementedError
+    if not a:
+        return -1, 0
+    lo, hi = 0, len(a) - 1
+    comparisons = 0
+    while lo <= hi:
+        comparisons += 1
+        if key < a[lo] or key > a[hi]:
+            return -1, comparisons
+        if a[lo] == a[hi]:
+            comparisons += 1
+            return (lo, comparisons) if a[lo] == key else (-1, comparisons)
+        mid = lo + (key - a[lo]) * (hi - lo) // (a[hi] - a[lo])
+        comparisons += 1
+        if a[mid] == key:
+            return mid, comparisons
+        if a[mid] < key:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return -1, comparisons
 
 
 # ---------------------------------------------------------------------------
@@ -169,6 +202,11 @@ def mean_comparisons(fn, a: list[int], keys: list[int]) -> float:
 
 def run_benchmarks(seed: int) -> None:
     rng = random.Random(seed)
+    res = {
+        d: {p: {name: [] for name, _ in ALGORITHMS} for p in (True, False)}
+        for d in ("uniform", "exponential")
+    }
+
     for distribution in ("uniform", "exponential"):
         print(f"\nРаспределение: {distribution}")
         for n in SIZES:
@@ -178,10 +216,31 @@ def run_benchmarks(seed: int) -> None:
                 label = "есть" if present else "нет"
                 for name, fn in ALGORITHMS:
                     if name == "linear" and n > 30_000:
-                        continue  # линейный поиск: большие n занимают минуты
+                        continue
+                    c = mean_comparisons(fn, a, keys)
+                    t = bench(fn, a, keys)
+                    res[distribution][present][name].append((n, c, t))
                     print(f"  n={n:>7}  ключ {label:<4}  {name:<13}"
-                          f"  сравнений={mean_comparisons(fn, a, keys):>10.1f}"
-                          f"  t={bench(fn, a, keys):.6f} c")
+                          f"  сравнений={c:>10.1f}  t={t:.6f} c")
+
+    for dist in ("uniform", "exponential"):
+        fig, axes = plt.subplots(2, 2, figsize=(11, 7), dpi=150)
+        fig.suptitle(f"ЛР 6 — Распределение: {dist}")
+        for r, present in enumerate((True, False)):
+            st = "ключ есть" if present else "ключа нет"
+            for name, _ in ALGORITHMS:
+                pts = res[dist][present][name]
+                axes[r][0].plot([p[0] for p in pts], [p[1] for p in pts], "o-", label=name)
+                axes[r][1].plot([p[0] for p in pts], [p[2] for p in pts], "o-", label=name)
+            for c_i, title in enumerate((f"Сравнения ({st})", f"Время, с ({st})")):
+                axes[r][c_i].set(title=title, xlabel="n", yscale="log")
+                axes[r][c_i].grid(True, which="both", ls="--", alpha=0.5)
+                axes[r][c_i].legend()
+        plt.tight_layout()
+        out_path = Path(__file__).with_name(f"lab06_{dist}.png")
+        fig.savefig(out_path)
+        plt.close(fig)
+        print(f"График сохранён: {out_path}")
     # TODO: построить графики «среднее число сравнений от n» и «время от n»
     # TODO: (matplotlib, отдельно для каждого распределения) и включить в отчёт;
     # TODO: объяснить, когда интерполяционный поиск превосходит бинарный
