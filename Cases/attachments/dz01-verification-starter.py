@@ -17,6 +17,7 @@ import random
 import statistics
 import time
 from pathlib import Path
+from collections import Counter
 
 # ---------------------------------------------------------------------------
 # 0. Загрузка проверяемого кода
@@ -44,20 +45,24 @@ quicksort = load_quicksort()
 
 def is_sorted(a: list[int]) -> bool:
     """Инвариант 1: последовательность упорядочена по неубыванию."""
-    # TODO: реализовать проверку соседних пар
-    raise NotImplementedError
+    return all(a[i] <= a[i + 1] for i in range(len(a) - 1))
 
 
 def same_multiset(a: list[int], b: list[int]) -> bool:
     """Инвариант 2: b — перестановка a (мультимножества элементов совпадают)."""
-    # TODO: реализовать через collections.Counter
-    raise NotImplementedError
+    return Counter(a) == Counter(b)
 
 
 def check_invariants(original: list[int], result: list[int]) -> list[str]:
     """Возвращает список нарушенных инвариантов (пустой список — нарушений нет)."""
-    # TODO: проверить оба инварианта и вернуть понятные сообщения о нарушениях
-    raise NotImplementedError
+    violations: list[str] = []
+    if not is_sorted(result):
+        violations.append("нарушена упорядоченность (is_sorted=False)")
+    if not same_multiset(original, result):
+        violations.append(
+            f"нарушена перестановка (len_in={len(original)}, len_out={len(result)})"
+        )
+    return violations
 
 
 # ---------------------------------------------------------------------------
@@ -73,15 +78,32 @@ def representative_cases(rng: random.Random) -> list[tuple[str, list[int]]]:
     отсортированный); типовые случайные с дубликатами и отрицательными
     числами (генерируются через rng — seed по варианту).
     """
-    # TODO: вернуть список пар (название класса, вход)
-    raise NotImplementedError
+    return [
+        ("empty", []),
+        ("single", [42]),
+        ("two_sorted", [1, 2]),
+        ("two_reversed", [2, 1]),
+        ("two_equal", [7, 7]),
+        ("all_equal", [5] * 20),
+        ("sorted_20", list(range(20))),
+        ("reversed_20", list(range(20, 0, -1))),
+        ("random_dups_neg", [rng.randint(-10, 10) for _ in range(30)]),
+    ]
 
 
 def run_representative_tests(rng: random.Random) -> None:
     """Прогоняет quicksort по всем классам входов и печатает нарушения инвариантов."""
-    # TODO: для каждого входа вызвать quicksort и check_invariants;
-    # TODO: зафиксировать, какой класс входов вскрывает какой дефект.
-    raise NotImplementedError
+    print("\n--- Шаги 1–2: Репрезентативные тесты ---")
+    for name, data in representative_cases(rng):
+        try:
+            result = quicksort(list(data))
+            violations = check_invariants(data, result)
+            if not violations:
+                print(f"  {name:>16}: OK")
+            else:
+                print(f"  {name:>16}: FAIL -> {'; '.join(violations)}")
+        except Exception as exc:
+            print(f"  {name:>16}: CRASH ({type(exc).__name__}: {exc})")
 
 
 # ---------------------------------------------------------------------------
@@ -97,10 +119,27 @@ def compare_with_reference(rng: random.Random, runs: int = 300) -> None:
     отрицательными числами. Каждое расхождение печатайте вместе со входом,
     чтобы затем свести его к минимальному контрпримеру.
     """
-    # TODO: цикл на runs итераций: вход -> quicksort(вход) vs sorted(вход);
-    # TODO: подсчитать и напечатать число расхождений и минимальный контрпример.
-    raise NotImplementedError
+    print(f"\n--- Шаг 3: Сверка с sorted() ({runs} тестов) ---")
+    mismatches = 0
+    min_counterexample: tuple[list[int], list[int], list[int]] | None = None
 
+    for _ in range(runs):
+        size = rng.randint(0, 40)
+        data = [rng.randint(-15, 15) for _ in range(size)]
+        expected = sorted(data)
+        actual = quicksort(list(data))
+        if actual != expected:
+            mismatches += 1
+            if min_counterexample is None or len(data) < len(min_counterexample[0]):
+                min_counterexample = (data, actual, expected)
+
+    print(f"  Пройдено: {runs - mismatches}/{runs} | Расхождений: {mismatches}")
+    if min_counterexample is not None:
+        inp, act, exp = min_counterexample
+        print("  Минимальный контрпример:")
+        print(f"    вход     : {inp}")
+        print(f"    quicksort: {act}")
+        print(f"    sorted() : {exp}")
 
 # ---------------------------------------------------------------------------
 # 4. Шаг 4 методики: бенчмарк на трёх классах входов
