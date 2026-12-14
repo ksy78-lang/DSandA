@@ -19,6 +19,8 @@ import math
 import random
 import statistics
 import time
+from pathlib import Path
+import matplotlib.pyplot as plt
 
 Vector = list[float]
 
@@ -52,8 +54,10 @@ def make_clustered_vectors(rng: random.Random, count: int, dim: int = DIM,
 
 def cosine_similarity(u: Vector, v: Vector) -> float:
     """Косинусная близость ненулевых векторов u и v. Сложность: TODO (обосновать)."""
-    # TODO: скалярное произведение / произведение норм
-    raise NotImplementedError
+    dot = sum(x * y for x, y in zip(u, v))
+    norm_u = math.sqrt(sum(x * x for x in u))
+    norm_v = math.sqrt(sum(x * x for x in v))
+    return dot / (norm_u * norm_v)
 
 
 def exact_top_k(query: Vector, base: list[Vector], k: int) -> list[int]:
@@ -62,8 +66,9 @@ def exact_top_k(query: Vector, base: list[Vector], k: int) -> list[int]:
     Порядок — по убыванию косинусной близости; при равенстве — меньший индекс.
     Если k больше размера базы — вернуть все индексы. Сложность: TODO.
     """
-    # TODO: один проход по базе + отбор k лучших
-    raise NotImplementedError
+    scored = [(-cosine_similarity(query, vec), i) for i, vec in enumerate(base)]
+    scored.sort()
+    return [i for _neg_sim, i in scored[:k]]
 
 
 # ---------------------------------------------------------------------------
@@ -74,8 +79,7 @@ def exact_top_k(query: Vector, base: list[Vector], k: int) -> list[int]:
 
 def random_hyperplanes(m: int, dim: int, rng: random.Random) -> list[Vector]:
     """m случайных гиперплоскостей: нормали размерности dim (гауссовы координаты)."""
-    # TODO: сгенерировать m векторов-нормалей через rng.gauss
-    raise NotImplementedError
+    return [[rng.gauss(0.0, 1.0) for _ in range(dim)] for _ in range(m)]
 
 
 def lsh_signature(v: Vector, planes: list[Vector]) -> int:
@@ -84,8 +88,11 @@ def lsh_signature(v: Vector, planes: list[Vector]) -> int:
     Бит i равен 1, если скалярное произведение v с i-й гиперплоскостью
     неотрицательно, иначе 0. Подпись не зависит от масштаба вектора.
     """
-    # TODO: собрать биты знаков скалярных произведений в одно целое
-    raise NotImplementedError
+    sig = 0
+    for i, plane in enumerate(planes):
+        if sum(x * y for x, y in zip(v, plane)) >= 0.0:
+            sig |= (1 << i)
+    return sig
 
 
 class BucketHashTable:
@@ -102,18 +109,24 @@ class BucketHashTable:
 
     def _slot_index(self, signature: int) -> int:
         """Номер слота для подписи (хеш-функция). Сложность: TODO."""
-        # TODO: например, остаток от деления на число слотов
-        raise NotImplementedError
+        return signature % len(self._slots)
 
     def add(self, signature: int, index: int) -> None:
         """Добавить индекс вектора в бакет его подписи. Сложность: TODO."""
-        # TODO: найти в цепочке слота пару с этой подписью или создать новую
-        raise NotImplementedError
+        slot = self._slots[self._slot_index(signature)]
+        for sig, indices in slot:
+            if sig == signature:
+                indices.append(index)
+                return
+        slot.append((signature, [index]))
 
     def get(self, signature: int) -> list[int]:
         """Список индексов бакета подписи; пустой список, если бакета нет."""
-        # TODO: пройти по цепочке слота
-        raise NotImplementedError
+        slot = self._slots[self._slot_index(signature)]
+        for sig, indices in slot:
+            if sig == signature:
+                return indices
+        return []
 
 
 def lsh_top_k(query: Vector, base: list[Vector], k: int,
@@ -123,14 +136,19 @@ def lsh_top_k(query: Vector, base: list[Vector], k: int,
     Если кандидатов меньше k — вернуть всех найденных (recall@k это учтёт).
     Сложность запроса: TODO (через ожидаемый размер бакета).
     """
-    # TODO: подпись запроса -> кандидаты из table -> exact_top_k по кандидатам
-    raise NotImplementedError
+    candidates = table.get(lsh_signature(query, planes))
+    if not candidates:
+        return []
+    scored = [(-cosine_similarity(query, base[i]), i) for i in candidates]
+    scored.sort()
+    return [i for _neg_sim, i in scored[:k]]
 
 
 def recall_at_k(exact_ids: list[int], approx_ids: list[int]) -> float:
     """Доля точных top-k ответов, найденных приближённым поиском (0.0–1.0)."""
-    # TODO: |пересечение| / |точный ответ|
-    raise NotImplementedError
+    if not exact_ids:
+        return 0.0
+    return len(set(exact_ids) & set(approx_ids)) / len(exact_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +245,9 @@ def run_experiment(seed: int) -> None:
     exact_answers = [exact_top_k(q, vacancies, K) for q in resumes]
     t_exact = bench_per_query(lambda q: exact_top_k(q, vacancies, K), resumes)
     print(f"линейный скан:  t = {t_exact * 1e3:8.3f} мс/запрос   recall@{K} = 1.000")
+    labels = ["линейный скан"]
+    times_ms = [t_exact * 1e3]
+    recalls = [1.0]
 
     for m in M_BITS:
         planes = random_hyperplanes(m, DIM, rng)
@@ -241,15 +262,26 @@ def run_experiment(seed: int) -> None:
             for i, q in enumerate(resumes))
         print(f"LSH  m = {m:>2}:    t = {t_lsh * 1e3:8.3f} мс/запрос   "
               f"recall@{K} = {recall:.3f}")
+        labels.append(f"LSH m={m}")
+        times_ms.append(t_lsh * 1e3)
+        recalls.append(recall)
 
-    # TODO: повторить эксперимент на данных своего варианта
-    #       (python scripts/generate_data.py --variant N --only embeddings)
-    #       и подтвердить корректность точного поиска на файле эталонных соответствий;
-    # TODO: построить таблицу/график «время — recall@K» и включить в отчёт;
-    # TODO: вывести асимптотику обоих подходов (индекс и запрос), сопоставить
-    #       с замерами и сформулировать вывод о применимости;
-    # TODO: добавить обзорный абзац о промышленных объёмах (инвертированные
-    #       индексы, HNSW) — без реализации.
+    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
+    ax.scatter(times_ms, recalls, s=70)
+    for lbl, x, y in zip(labels, times_ms, recalls):
+        ax.annotate(lbl, (x, y), textcoords="offset points", xytext=(6, 4), fontsize=9)
+    ax.set(
+        title=f"ДЗ 4 — Компромисс время / recall@{K} (seed={seed})",
+        xlabel="Время запроса, мс",
+        ylabel=f"recall@{K}",
+        ylim=(-0.05, 1.08),
+    )
+    ax.grid(True, ls="--", alpha=0.5)
+    plt.tight_layout()
+    out_path = Path(__file__).with_name("dz04_lsh_tradeoff.png")
+    fig.savefig(out_path)
+    plt.close(fig)
+    print(f"\nГрафик сохранён: {out_path}")
 
 
 def main() -> None:
